@@ -1,3 +1,5 @@
+import { fetchAvailability, fetchStayAvailability, isBlockedNight, isRangeUnavailable, parseYmd, readStay, ymd } from "./stay-availability.js";
+
 // Apartment detail page: gallery, interactive booking calendar, booking widget.
 const CFG = window.SKILUXE_CONFIG || { lang: "en", apiBase: "" };
 const STR = window.SKILUXE_I18N || {};
@@ -31,13 +33,6 @@ function fmtDate(date, opts) {
   }
 }
 
-function ymd(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 function diffDays(a, b) {
   return Math.round((b - a) / (1000 * 60 * 60 * 24));
 }
@@ -56,10 +51,6 @@ function addMonths(date, count) {
 
 function endOfMonth(date) {
   return new Date(date.getFullYear(), date.getMonth() + 1, 0);
-}
-
-function parseYmd(str) {
-  return new Date(str + "T00:00:00");
 }
 
 function todayStart() {
@@ -84,31 +75,7 @@ function initGallery() {
 // ---------- Availability ----------
 async function fetchMonthAvailability(slug, month) {
   if (!apiBase) return {};
-  // The availability API excludes the "to" date.
-  const from = ymd(month);
-  const to = ymd(addMonths(month, 1));
-  const url = `${apiBase}/api/apartments/${encodeURIComponent(slug)}/availability?from=${from}&to=${to}`;
-  const res = await fetch(url, { cache: "no-store" });
-  if (!res.ok) throw new Error("Availability request failed");
-  const data = await res.json();
-  if (!data.dates || typeof data.dates !== "object") throw new Error("Missing availability");
-  if (Array.isArray(data.dates)) {
-    return Object.fromEntries(data.dates.map(({ date, status }) => [date, status]));
-  }
-  return data.dates;
-}
-
-function isRangeUnavailable(checkin, checkout, statusByDate) {
-  // Both endpoints must also be selectable in the booking calendar.
-  for (const day = parseYmd(checkin); ymd(day) <= checkout; day.setDate(day.getDate() + 1)) {
-    if (isBlockedNight(ymd(day), statusByDate)) return true;
-  }
-  return false;
-}
-
-function isBlockedNight(key, statusByDate) {
-  const st = statusByDate[key];
-  return st === "blocked" || st === "pending";
+  return fetchAvailability(slug, ymd(month), ymd(addMonths(month, 1)));
 }
 
 function monthGridCells(year, month, statusByDate, today) {
@@ -179,8 +146,9 @@ function initBooking() {
   const guestSection = widget.querySelector(".booking__guest");
 
   const today = todayStart();
-  const defIn = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
-  const defOut = new Date(defIn.getFullYear(), defIn.getMonth(), defIn.getDate() + 3);
+  const requestedStay = readStay(new URLSearchParams(location.search));
+  const defIn = requestedStay ? parseYmd(requestedStay.checkin) : new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+  const defOut = requestedStay ? parseYmd(requestedStay.checkout) : new Date(defIn.getFullYear(), defIn.getMonth(), defIn.getDate() + 3);
   let defaultsPending = true;
   let viewStart = startOfMonth(defIn);
   let pickerVersion = 0;
@@ -409,12 +377,16 @@ function initBooking() {
     const lastVisible = addMonths(viewStart, count - 1);
     // Include off-screen nights between check-in and a possible check-out.
     const selectionStart = defaultsPending ? ymd(defIn) : checkin.value;
-    const first = (defaultsPending || awaitingCheckout) && selectionStart < ymd(viewStart)
+    const first = ((defaultsPending && !requestedStay) || awaitingCheckout) && selectionStart < ymd(viewStart)
       ? startOfMonth(parseYmd(selectionStart)) : viewStart;
-    const last = defaultsPending && defOut > lastVisible ? startOfMonth(defOut) : lastVisible;
+    const last = defaultsPending && !requestedStay && defOut > lastVisible ? startOfMonth(defOut) : lastVisible;
     const requests = [];
     for (let month = first; month <= last; month = addMonths(month, 1)) {
       requests.push(loadMonth(month));
+    }
+
+    if (defaultsPending && requestedStay && (defIn < first || defOut > endOfMonth(last))) {
+      requests.push(fetchStayAvailability(slug, requestedStay));
     }
 
     let statusByDate;
@@ -431,6 +403,8 @@ function initBooking() {
       defaultsPending = false;
       if (!isRangeUnavailable(ymd(defIn), ymd(defOut), statusByDate)) {
         setDates(ymd(defIn), ymd(defOut));
+      } else if (requestedStay) {
+        showError(STR.unavailable);
       }
     }
     const dows = weekdayLabels();

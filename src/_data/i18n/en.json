@@ -164,6 +164,16 @@
     "back_apartments": "Browse apartments",
     "contact_whatsapp": "WhatsApp us"
   },
+  "stay_search": {
+    "title": "Check availability",
+    "intro": "Choose your check-in and check-out dates to find apartments available for your whole stay.",
+    "search": "Find apartments",
+    "checking": "Checking availability…",
+    "results": "Available apartments",
+    "empty": "No apartments are available for these dates. Try changing your dates.",
+    "error": "Some calendars could not be checked. Search again to see all available apartments.",
+    "invalid": "Choose a check-in date today or later and a check-out date after it."
+  },
   "availability": {
     "title": "Availability",
     "available": "Available",

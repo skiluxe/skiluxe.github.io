@@ -1,0 +1,20 @@
+{% set search = i18n[lang].stay_search %}
+<section class="page-hero stay-search">
+  <div class="container stay-search__layout">
+    <div>
+      <h1 class="display">{{ search.title }}</h1>
+      <p class="lead">{{ search.intro }}</p>
+      <form class="stay-search__form" method="get" action="/{{ lang }}/availability/">
+        <label>{{ i18n[lang].booking.checkin }}<input name="checkin" type="date" required></label>
+        <label>{{ i18n[lang].booking.checkout }}<input name="checkout" type="date" required></label>
+        <button type="submit" class="btn btn--primary">{{ search.search }}</button>
+      </form>
+    </div>
+    <img class="stay-search__photo" src="/assets/apartments/loft-2-alpine-deluxe/01.jpeg" alt="">
+  </div>
+</section>
+<section class="container stay-results" aria-labelledby="search-status">
+  <h2 id="search-status" role="status" aria-live="polite"></h2>
+  {% include "partials/apartment-list-grid.njk" %}
+</section>
+<script>window.SKILUXE_STAY_SEARCH = {{ search | dump | safe }};</script>
