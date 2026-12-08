@@ -82,74 +82,26 @@ function initGallery() {
 }
 
 // ---------- Availability ----------
-const availabilityCache = { slug: null, from: null, to: null, dates: {} };
-
-async function fetchAvailability(slug, from, to) {
-  if (!apiBase) return { dates: {} };
-  try {
-    const url = `${apiBase}/api/apartments/${encodeURIComponent(slug)}/availability?from=${ymd(from)}&to=${ymd(to)}`;
-    const res = await fetch(url);
-    if (!res.ok) return { dates: {} };
-    return await res.json();
-  } catch (_) {
-    return { dates: {} };
-  }
-}
-
-function parseStatusMap(data) {
-  const statusByDate = {};
+async function fetchMonthAvailability(slug, month) {
+  if (!apiBase) return {};
+  // The availability API excludes the "to" date.
+  const from = ymd(month);
+  const to = ymd(addMonths(month, 1));
+  const url = `${apiBase}/api/apartments/${encodeURIComponent(slug)}/availability?from=${from}&to=${to}`;
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error("Availability request failed");
+  const data = await res.json();
+  if (!data.dates || typeof data.dates !== "object") throw new Error("Missing availability");
   if (Array.isArray(data.dates)) {
-    for (const d of data.dates) statusByDate[d.date] = d.status;
-  } else if (data.dates && typeof data.dates === "object") {
-    Object.assign(statusByDate, data.dates);
+    return Object.fromEntries(data.dates.map(({ date, status }) => [date, status]));
   }
-  return statusByDate;
-}
-
-async function ensureAvailability(slug, fromDate, toDate) {
-  const from = ymd(fromDate);
-  const to = ymd(toDate);
-
-  if (
-    availabilityCache.slug === slug &&
-    availabilityCache.from &&
-    availabilityCache.to &&
-    from >= availabilityCache.from &&
-    to <= availabilityCache.to
-  ) {
-    return availabilityCache.dates;
-  }
-
-  let fetchFrom = fromDate;
-  let fetchTo = toDate;
-  if (availabilityCache.slug === slug && availabilityCache.from && availabilityCache.to) {
-    const cacheFrom = parseYmd(availabilityCache.from);
-    const cacheTo = parseYmd(availabilityCache.to);
-    if (cacheFrom < fetchFrom) fetchFrom = cacheFrom;
-    if (cacheTo > fetchTo) fetchTo = cacheTo;
-  }
-
-  if (availabilityCache.slug !== slug) {
-    availabilityCache.dates = {};
-    availabilityCache.slug = slug;
-    availabilityCache.from = null;
-    availabilityCache.to = null;
-  }
-
-  const data = await fetchAvailability(slug, fetchFrom, fetchTo);
-  Object.assign(availabilityCache.dates, parseStatusMap(data));
-  availabilityCache.from = ymd(fetchFrom);
-  availabilityCache.to = ymd(fetchTo);
-  return availabilityCache.dates;
+  return data.dates;
 }
 
 function isRangeUnavailable(checkin, checkout, statusByDate) {
-  let cur = parseYmd(checkin);
-  const stop = parseYmd(checkout);
-  while (cur < stop) {
-    const st = statusByDate[ymd(cur)];
-    if (st === "blocked" || st === "pending") return true;
-    cur = new Date(cur.getTime() + 86400000);
+  // Both endpoints must also be selectable in the booking calendar.
+  for (const day = parseYmd(checkin); ymd(day) <= checkout; day.setDate(day.getDate() + 1)) {
+    if (isBlockedNight(ymd(day), statusByDate)) return true;
   }
   return false;
 }
@@ -228,7 +180,22 @@ function initBooking() {
 
   const today = todayStart();
   const defIn = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
+  const defOut = new Date(defIn.getFullYear(), defIn.getMonth(), defIn.getDate() + 3);
+  let defaultsPending = true;
   let viewStart = startOfMonth(defIn);
+  let pickerVersion = 0;
+  const months = new Map();
+
+  function loadMonth(month) {
+    const key = ymd(month);
+    if (!months.has(key)) {
+      months.set(key, fetchMonthAvailability(slug, month).catch((error) => {
+        months.delete(key);
+        throw error;
+      }));
+    }
+    return months.get(key);
+  }
   let awaitingCheckout = false;
   let renderedMonthCount = 0;
 
@@ -265,16 +232,16 @@ function initBooking() {
     }
   }
 
-  function setDates(ci, co, { refresh = true } = {}) {
-    checkin.value = ci || "";
-    checkout.value = co || "";
+  function setDates(ci, co) {
+    checkin.value = ci;
+    checkout.value = co;
     awaitingCheckout = !!ci && !co;
     updateDateDisplays();
-    if (refresh) refreshQuote();
-    renderPicker();
+    refreshQuote();
   }
 
   let quoteTimer;
+  let quoteVersion = 0;
   let datesUnavailable = false;
 
   function setSubmitEnabled(enabled) {
@@ -299,44 +266,27 @@ function initBooking() {
     if (holdBusy) holdBusy.hidden = true;
   }
 
-  async function refreshQuote() {
+  function refreshQuote() {
+    const version = ++quoteVersion;
+    clearTimeout(quoteTimer);
+    setSubmitEnabled(false);
+    quoteBox.hidden = true;
     showError("");
     datesUnavailable = false;
     const ci = checkin.value;
     const co = checkout.value;
     if (!ci || !co) {
-      quoteBox.hidden = true;
       showHint(STR.select_dates);
-      setSubmitEnabled(false);
       return;
     }
     const ciD = parseYmd(ci);
     const coD = parseYmd(co);
-    if (coD <= ciD) {
-      quoteBox.hidden = true;
-      showHint(STR.min_stay);
-      setSubmitEnabled(false);
-      return;
-    }
     if (diffDays(ciD, coD) < 1) {
-      quoteBox.hidden = true;
       showHint(STR.min_stay);
-      setSubmitEnabled(false);
       return;
     }
 
-    if (apiBase) {
-      const statusByDate = await ensureAvailability(slug, ciD, coD);
-      if (isRangeUnavailable(ci, co, statusByDate)) {
-        quoteBox.hidden = true;
-        showHint("");
-        showError(STR.unavailable || "Dates no longer available. Please pick different dates.");
-        datesUnavailable = true;
-        setSubmitEnabled(false);
-        return;
-      }
-      showHint("");
-    }
+    showHint("");
 
     if (!apiBase) {
       const nights = diffDays(ciD, coD);
@@ -350,7 +300,6 @@ function initBooking() {
       return;
     }
 
-    clearTimeout(quoteTimer);
     quoteTimer = setTimeout(async () => {
       try {
         const res = await fetch(`${apiBase}/api/apartments/${encodeURIComponent(slug)}/quote`, {
@@ -365,6 +314,7 @@ function initBooking() {
             coupon_code: normalizedCoupon() || undefined,
           }),
         });
+        if (version !== quoteVersion) return;
         if (res.status === 409) {
           quoteBox.hidden = true;
           showHint("");
@@ -375,6 +325,7 @@ function initBooking() {
         }
         if (!res.ok) throw new Error("quote failed");
         const q = await res.json();
+        if (version !== quoteVersion) return;
         renderQuote(q);
         if (q.coupon_error === "invalid_coupon") {
           showError(STR.invalid_coupon || "Invalid coupon code.");
@@ -383,6 +334,7 @@ function initBooking() {
           setSubmitEnabled(true);
         }
       } catch (_) {
+        if (version !== quoteVersion) return;
         quoteBox.hidden = true;
         showHint("");
         setSubmitEnabled(false);
@@ -447,19 +399,40 @@ function initBooking() {
     return checkout.value === key;
   }
 
-  function canSelectAsCheckin(key, statusByDate) {
-    if (parseYmd(key) < today) return false;
-    return !isBlockedNight(key, statusByDate);
-  }
-
   async function renderPicker() {
     if (!pickerMonths) return;
     if (picker) picker.hidden = false;
+    const version = ++pickerVersion;
     const count = pickerMonthCount(pickerMonths);
     renderedMonthCount = count;
     pickerMonths.dataset.monthCount = String(count);
-    const fetchEnd = endOfMonth(addMonths(viewStart, count - 1));
-    const statusByDate = await ensureAvailability(slug, viewStart, fetchEnd);
+    const lastVisible = addMonths(viewStart, count - 1);
+    // Include off-screen nights between check-in and a possible check-out.
+    const selectionStart = defaultsPending ? ymd(defIn) : checkin.value;
+    const first = (defaultsPending || awaitingCheckout) && selectionStart < ymd(viewStart)
+      ? startOfMonth(parseYmd(selectionStart)) : viewStart;
+    const last = defaultsPending && defOut > lastVisible ? startOfMonth(defOut) : lastVisible;
+    const requests = [];
+    for (let month = first; month <= last; month = addMonths(month, 1)) {
+      requests.push(loadMonth(month));
+    }
+
+    let statusByDate;
+    try {
+      const loadedMonths = await Promise.all(requests);
+      statusByDate = Object.assign({}, ...loadedMonths);
+    } catch (_) {
+      if (version !== pickerVersion) return;
+      pickerMonths.textContent = STR.error_generic || "Could not load availability. Please try again.";
+      return;
+    }
+    if (version !== pickerVersion) return;
+    if (defaultsPending) {
+      defaultsPending = false;
+      if (!isRangeUnavailable(ymd(defIn), ymd(defOut), statusByDate)) {
+        setDates(ymd(defIn), ymd(defOut));
+      }
+    }
     const dows = weekdayLabels();
     let html = "";
 
@@ -478,11 +451,11 @@ function initBooking() {
         if (c.past) cls.push("is-past");
         if (c.status === "pending") cls.push("is-pending");
         if (c.status === "blocked") cls.push("is-blocked");
-        if (!c.past && !isBlockedNight(c.key, statusByDate)) cls.push("is-selectable");
+        const disabled = c.past || isBlockedNight(c.key, statusByDate);
+        if (!disabled) cls.push("is-selectable");
         if (inSelectedRange(c.key)) cls.push("is-in-range");
         if (isRangeStart(c.key)) cls.push("is-range-start");
         if (isRangeEnd(c.key)) cls.push("is-range-end");
-        const disabled = c.past || (!awaitingCheckout && isBlockedNight(c.key, statusByDate));
         html += `<button type="button" class="${cls.join(" ")}" data-date="${c.key}"${disabled ? " disabled" : ""} aria-label="${c.key}">${c.day}</button>`;
       }
       html += `</div></div>`;
@@ -490,45 +463,24 @@ function initBooking() {
 
     pickerMonths.innerHTML = html;
     pickerMonths.querySelectorAll(".picker-month__cell[data-date]").forEach((btn) => {
-      btn.addEventListener("click", () => onPickDate(btn.dataset.date));
+      btn.addEventListener("click", () => {
+        if (version === pickerVersion) onPickDate(btn.dataset.date, statusByDate);
+      });
     });
   }
 
-  function onPickDate(key) {
-    const statusByDate = availabilityCache.dates;
-    if (parseYmd(key) < today) return;
+  function onPickDate(key, statusByDate) {
+    if (parseYmd(key) < today || isBlockedNight(key, statusByDate)) return;
 
-    if (!awaitingCheckout || !checkin.value) {
-      if (!canSelectAsCheckin(key, statusByDate)) return;
-      setDates(key, "", { refresh: false });
-      updateDateDisplays();
-      renderPicker();
-      return;
-    }
-
-    const ciD = parseYmd(checkin.value);
-    const coD = parseYmd(key);
-    if (coD <= ciD) {
-      setDates(key, "", { refresh: false });
-      updateDateDisplays();
-      renderPicker();
-      return;
-    }
-
-    if (isRangeUnavailable(checkin.value, key, statusByDate)) {
+    if (!awaitingCheckout || key <= checkin.value) {
+      setDates(key, "");
+    } else if (isRangeUnavailable(checkin.value, key, statusByDate)) {
+      setDates(key, "");
       showError(STR.unavailable || "Dates no longer available. Please pick different dates.");
-      setDates(key, "", { refresh: false });
-      updateDateDisplays();
-      renderPicker();
-      return;
+    } else {
+      setDates(checkin.value, key);
     }
-
-    showError("");
-    checkout.value = key;
-    awaitingCheckout = false;
-    updateDateDisplays();
     renderPicker();
-    refreshQuote();
   }
 
   pickerPrev?.addEventListener("click", () => {
@@ -660,14 +612,8 @@ function initBooking() {
   submitHold?.addEventListener("click", () => submitBooking("hold"));
   form.addEventListener("submit", (e) => e.preventDefault());
 
-  // Defaults: check-in +7 days, check-out +10 days
-  const defOut = new Date(defIn.getFullYear(), defIn.getMonth(), defIn.getDate() + 3);
-  checkin.value = ymd(defIn);
-  checkout.value = ymd(defOut);
-  awaitingCheckout = false;
-  updateDateDisplays();
+  setDates("", "");
   renderPicker();
-  refreshQuote();
 }
 
 initGallery();

@@ -130,3 +130,34 @@ tr:hover td { background: var(--snow-2); }
   .nav { flex-direction: row; flex-wrap: wrap; }
   .side__foot { flex: 1 1 100%; }
 }
+
+.rate-calendar__note { color: var(--muted); margin: -6px 0 18px; font-size: 0.9rem; }
+.rate-calendar__controls, .rate-calendar__nav { display: flex; align-items: center; gap: 12px; }
+.rate-calendar__controls { justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+.rate-calendar__nav strong { min-width: 9em; text-align: center; }
+.rate-calendar__body table { table-layout: fixed; }
+.rate-calendar__body th, .rate-calendar__body td { padding: 8px; }
+.rate-calendar__body td { vertical-align: top; border: 1px solid var(--line); }
+.rate-calendar__body td:empty { background: var(--snow-2); }
+.rate-calendar__body tr:hover td:not(:empty) { background: white; }
+.rate-calendar__body time { color: var(--muted); font-size: 0.8rem; }
+.rate-calendar__body strong { display: block; margin-top: 5px; color: var(--navy); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 720px) {
+  .main:has(.rate-calendar) { min-width: 0; padding: 16px 8px; }
+  .main:has(.rate-calendar) .card { overflow-x: auto; padding: 12px; }
+  .rate-calendar__body th, .rate-calendar__body td { padding: 6px 2px; }
+  .rate-calendar__body strong { font-size: 0.75rem; overflow-wrap: anywhere; }
+}
+
+.booking-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.booking-results { overflow-x: auto; }
+.bookings-card > button { margin-top: 16px; }
+.bookings-card > button[hidden] { display: none; }
+@media (max-width: 720px) {
+  .main:has(.bookings-card) { min-width: 0; padding: 16px 8px; }
+  .booking-filters select { max-width: 100%; }
+}
+
+.season-period { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.season-period + .season-period { margin-top: 6px; }

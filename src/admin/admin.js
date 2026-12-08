@@ -203,7 +203,7 @@ function bookingsTable(rows) {
       el("td", {}, `${fmtDate(b.checkin)} → ${fmtDate(b.checkout)}`),
       el("td", {}, [el("div", {}, b.guest_name), el("small", { style: "color:var(--muted)" }, b.guest_email)]),
       el("td", {}, fmtMoney(b.total_amount, b.currency)),
-      el("td", {}, statusBadge(b.status)),
+      el("td", {}, statusBadge(b.status === "pending" && b.hold_expires_at != null && b.hold_expires_at < Date.now() ? "expired" : b.status)),
       el("td", {}, el("a", { href: `#/bookings/${b.id}`, class: "btn btn--ghost btn--sm" }, "Open")),
     ]))),
   ]);
@@ -233,13 +233,61 @@ function conflictsTable(rows) {
 
 async function renderBookings() {
   if (!(await ensureSession())) return;
-  const data = await api("/api/admin/bookings");
+  const { apartments } = await api("/api/admin/apartments");
+  if (parseHash().path !== "/bookings") return;
+  const view = el("select", { id: "booking-view" }, [
+    ["upcoming", "Upcoming"], ["active", "Active stays"], ["past", "Past stays"],
+    ["cancelled", "Cancelled"], ["expired", "Expired holds"], ["all", "All bookings"],
+  ].map(([value, label]) => el("option", { value }, label)));
+  const apartment = el("select", { id: "booking-apartment" }, [
+    el("option", { value: "" }, "All apartments"),
+    ...apartments.map((a) => el("option", { value: a.slug }, a.unit_label)),
+  ]);
+  const results = el("div", { class: "booking-results" });
+  const more = el("button", { type: "button", class: "btn btn--ghost", hidden: true }, "Show more");
+  let rows = [];
+  let requestId = 0;
+
+  async function load(append = false) {
+    const request = ++requestId;
+    if (!append) {
+      rows = [];
+      results.replaceChildren(el("p", { role: "status" }, "Loading bookings…"));
+    }
+    more.hidden = true;
+    const query = new URLSearchParams({ view: view.value, offset: String(rows.length) });
+    if (apartment.value) query.set("apartment", apartment.value);
+    try {
+      const data = await api(`/api/admin/bookings?${query}`);
+      if (request !== requestId) return;
+      rows.push(...data.bookings);
+      results.replaceChildren(rows.length ? bookingsTable(rows) : el("p", { class: "empty" }, "No bookings match these filters."));
+      more.hidden = !data.has_more;
+    } catch (_) {
+      if (request !== requestId) return;
+      if (!append) results.replaceChildren();
+      toast("Couldn’t load bookings.", "err");
+      more.textContent = "Retry";
+      more.hidden = false;
+      return;
+    }
+    more.textContent = "Show more";
+  }
+
+  apartment.addEventListener("change", () => load());
+  view.addEventListener("change", () => load());
+  more.addEventListener("click", () => load(rows.length > 0));
   layout([
-    el("h1", { class: "page-title" }, `Bookings (${data.bookings.length})`),
-    el("div", { class: "card" }, data.bookings.length === 0
-      ? el("p", { class: "empty" }, "No bookings yet.")
-      : bookingsTable(data.bookings)),
+    el("h1", { class: "page-title" }, "Bookings"),
+    el("div", { class: "card bookings-card" }, [
+      el("div", { class: "booking-filters" }, [
+        el("div", { class: "form-row" }, [el("label", { for: "booking-view" }, "Show"), view]),
+        el("div", { class: "form-row" }, [el("label", { for: "booking-apartment" }, "Apartment"), apartment]),
+      ]),
+      results, more,
+    ]),
   ], "bookings");
+  await load();
 }
 
 async function renderBookingDetail(id) {
@@ -343,12 +391,13 @@ async function renderPricing() {
       seasonForm(apts.apartments),
       el("table", {}, [
         el("thead", {}, el("tr", {}, [
-          el("th", {}, "Apartment"), el("th", {}, "Name"), el("th", {}, "Start"), el("th", {}, "End"),
-          el("th", {}, "× / Override"), el("th", {}, "Priority"), el("th", {}, ""),
+          el("th", {}, "Apartment"), el("th", {}, "Name"), el("th", {}, "× / Override"),
+          el("th", {}, "Priority"), el("th", {}, "Date ranges"),
         ])),
-        el("tbody", {}, seasons.seasons.map((s) => seasonRow(s, apts.apartments))),
+        el("tbody", {}, seasonRows(seasons.seasons, apts.apartments)),
       ]),
     ]),
+    priceCalendar(apts.apartments),
     el("div", { class: "card" }, [
       el("h2", {}, "Per-date overrides"),
       overrideForm(apts.apartments),
@@ -369,6 +418,80 @@ async function renderPricing() {
   ], "pricing");
 }
 
+const calendarToday = new Date();
+let priceMonth = new Date(calendarToday.getFullYear(), calendarToday.getMonth(), 1);
+let priceApartmentId;
+
+function priceCalendar(apartments) {
+  const card = el("section", { class: "card rate-calendar" }, el("h2", {}, "Nightly prices"));
+  if (!apartments.length) {
+    card.append(el("p", {}, "No apartments available."));
+    return card;
+  }
+  const select = el("select", { id: "price-apartment" }, apartments.map((a) =>
+    el("option", { value: a.id }, a.unit_label)
+  ));
+  if (apartments.some((a) => a.id === priceApartmentId)) select.value = String(priceApartmentId);
+  const heading = el("strong", { id: "price-month", "aria-live": "polite" });
+  const body = el("div", { class: "rate-calendar__body" });
+  let requestId = 0;
+
+  function monthButton(label, symbol, offset) {
+    return el("button", { type: "button", class: "btn btn--ghost", "aria-label": label, onClick: () => {
+      priceMonth = new Date(priceMonth.getFullYear(), priceMonth.getMonth() + offset, 1);
+      refresh();
+    } }, symbol);
+  }
+
+  async function refresh() {
+    const request = ++requestId;
+    const apartment = apartments.find((a) => a.id === Number(select.value));
+    priceApartmentId = apartment.id;
+    const month = priceMonth;
+    const key = month.getFullYear() + "-" + String(month.getMonth() + 1).padStart(2, "0");
+    heading.textContent = month.toLocaleDateString("en", { month: "long", year: "numeric" });
+    body.replaceChildren(el("p", { role: "status" }, "Loading prices…"));
+    try {
+      const data = await api(`/api/admin/apartments/${encodeURIComponent(apartment.slug)}/nightly-rates?month=${key}`);
+      if (request !== requestId) return;
+      const money = new Intl.NumberFormat("en", { style: "currency", currency: data.currency,
+        currencyDisplay: "narrowSymbol", minimumFractionDigits: 0, maximumFractionDigits: 2 });
+      const cells = Array.from({ length: (month.getDay() + 6) % 7 }, () => el("td"));
+      for (const night of data.nights) {
+        cells.push(el("td", {}, [
+          el("time", { datetime: night.date }, String(Number(night.date.slice(-2)))),
+          el("strong", {}, money.format(night.rate / 100)),
+        ]));
+      }
+      while (cells.length % 7) cells.push(el("td"));
+      const weeks = [];
+      for (let i = 0; i < cells.length; i += 7) weeks.push(el("tr", {}, cells.slice(i, i + 7)));
+      body.replaceChildren(el("table", { "aria-label": `Nightly prices for ${apartment.unit_label}, ${heading.textContent}` }, [
+        el("thead", {}, el("tr", {}, ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => el("th", { scope: "col" }, d)))),
+        el("tbody", {}, weeks),
+      ]));
+    } catch (_) {
+      if (request !== requestId) return;
+      body.replaceChildren(el("p", { role: "alert" }, "Couldn’t load nightly prices."),
+        el("button", { type: "button", class: "btn btn--ghost btn--sm", onClick: refresh }, "Retry"));
+    }
+  }
+
+  select.addEventListener("change", refresh);
+  card.append(
+    el("p", { class: "rate-calendar__note" }, "Includes seasons and date overrides. Booking discounts and surcharges apply separately."),
+    el("div", { class: "rate-calendar__controls" }, [
+      el("div", { class: "form-row" }, [el("label", { for: "price-apartment" }, "Apartment"), select]),
+      el("div", { class: "rate-calendar__nav" }, [
+        monthButton("Previous month", "‹", -1), heading, monthButton("Next month", "›", 1),
+      ]),
+    ]),
+    body
+  );
+  refresh();
+  return card;
+}
+
 function apartmentRow(a) {
   const baseInput = el("input", { type: "number", value: a.base_rate, style: "width:100px" });
   const guestsInput = el("input", { type: "number", value: a.max_guests, style: "width:60px" });
@@ -386,6 +509,7 @@ function apartmentRow(a) {
           max_guests: parseInt(guestsInput.value, 10),
         }});
         toast("Saved");
+        await renderPricing();
       } catch (e) { toast("Save failed", "err"); }
     } }, "Save")),
   ]);
@@ -408,30 +532,43 @@ function seasonForm(apartments) {
     body.apartment_id = body.apartment_id === "" ? null : parseInt(body.apartment_id, 10);
     body.multiplier = parseFloat(body.multiplier);
     body.priority = parseInt(body.priority, 10);
-    await api("/api/admin/seasons", { method: "POST", body });
-    toast("Season added");
-    renderPricing();
+    try {
+      await api("/api/admin/seasons", { method: "POST", body });
+      toast("Season added");
+      await renderPricing();
+    } catch (error) {
+      toast(error.message.includes("duplicate_season") ? "This season rule already exists." : "Couldn’t save season.", "err");
+    }
   });
   return f;
 }
 
-function seasonRow(s, apartments) {
-  const cur = s.apartment_id == null
-    ? "GEL"
-    : (apartments.find((a) => a.id === s.apartment_id)?.currency || "GEL");
-  return el("tr", {}, [
-    el("td", {}, s.apartment_id == null ? "All" : (apartments.find((a) => a.id === s.apartment_id)?.slug || s.apartment_id)),
-    el("td", {}, s.name),
-    el("td", {}, s.start_date),
-    el("td", {}, s.end_date),
-    el("td", {}, s.override_rate ? `→ ${fmtMoney(s.override_rate, cur)}` : `×${s.multiplier}`),
-    el("td", {}, String(s.priority)),
-    el("td", {}, el("button", { class: "btn btn--ghost btn--sm", onClick: async () => {
-      if (!confirm("Delete season?")) return;
-      await api(`/api/admin/seasons/${s.id}`, { method: "DELETE" });
-      renderPricing();
-    } }, "Remove")),
-  ]);
+function seasonRows(seasons, apartments) {
+  const rules = new Map();
+  for (const s of seasons) {
+    const key = JSON.stringify([s.apartment_id, s.name, s.multiplier, s.override_rate, s.priority]);
+    if (!rules.has(key)) rules.set(key, []);
+    rules.get(key).push(s);
+  }
+  return Array.from(rules.values(), (periods) => {
+    const rule = periods[0];
+    const apt = apartments.find((a) => a.id === rule.apartment_id);
+    const price = rule.override_rate == null ? `×${rule.multiplier}` : fmtMoney(rule.override_rate, apt?.currency);
+    return el("tr", {}, [
+      el("td", {}, apt?.slug || "All"), el("td", {}, rule.name),
+      el("td", {}, price), el("td", {}, String(rule.priority)),
+      el("td", {}, periods.map((s) => {
+        const range = `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}`;
+        return el("div", { class: "season-period" }, [el("span", {}, range),
+          el("button", { class: "btn btn--ghost btn--sm", "aria-label": `Remove ${rule.name}, ${range}`, onClick: async () => {
+            if (!confirm(`Remove ${rule.name} for ${range}?`)) return;
+            await api(`/api/admin/seasons/${s.id}`, { method: "DELETE" });
+            await renderPricing();
+          } }, "Remove"),
+        ]);
+      })),
+    ]);
+  });
 }
 
 function overrideForm(apartments) {

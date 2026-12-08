@@ -25,9 +25,7 @@ For the API:
 cd worker
 npm install
 cp .dev.vars.example .dev.vars     # fill in local secrets
-npx wrangler d1 execute new-gudauri-db --local --file=migrations/0001_init.sql
-npx wrangler d1 execute new-gudauri-db --local --file=migrations/0002_seed_apartments.sql
-npx wrangler d1 execute new-gudauri-db --local --file=migrations/0003_seed_seasons.sql
+npm run db:apply:local
 npx wrangler dev --local
 ```
 

@@ -6,7 +6,12 @@
   <title>SkiLuxe Admin</title>
   <link rel="icon" href="/assets/img/logo-transparent.png" type="image/png">
   <link rel="stylesheet" href="/admin/admin.css">
-  <script>window.SKILUXE_CONFIG = { apiBase: "https://api.new-gudauri.com" };</script>
+  <script>
+    const localAdmin = ["localhost", "127.0.0.1"].includes(location.hostname);
+    window.SKILUXE_CONFIG = {
+      apiBase: localAdmin ? `http://${location.hostname}:8787` : "https://api.new-gudauri.com"
+    };
+  </script>
 </head>
 <body>
   <div id="app"></div>

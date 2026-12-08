@@ -58,6 +58,31 @@ function occupancyAdjustment(
   return null;
 }
 
+export function nightlyRates(
+  apartment: Apartment,
+  seasons: Season[],
+  overridesByDate: Map<string, DateOverride>,
+  from: string,
+  to: string
+) {
+  const dates = eachDate(from, to);
+  const nights: { date: string; rate: number }[] = [];
+  for (const d of dates) {
+    const override = overridesByDate.get(d);
+    let rate = apartment.base_rate;
+    if (override) {
+      rate = override.rate;
+    } else {
+      const season = findSeason(seasons, d);
+      if (season) {
+        rate = season.override_rate != null ? season.override_rate : Math.round(apartment.base_rate * season.multiplier);
+      }
+    }
+    nights.push({ date: d, rate });
+  }
+  return nights;
+}
+
 export function quote(
   apartment: Apartment,
   seasons: Season[],
@@ -74,21 +99,7 @@ export function quote(
 ): QuoteResult {
   const payingGuests = Math.max(1, flags.paying_guests ?? BASE_OCCUPANCY);
   const infants = Math.max(0, flags.infants ?? 0);
-  const dates = eachDate(checkin, checkout);
-  const nights: { date: string; rate: number }[] = [];
-  for (const d of dates) {
-    const override = overridesByDate.get(d);
-    let rate = apartment.base_rate;
-    if (override) {
-      rate = override.rate;
-    } else {
-      const season = findSeason(seasons, d);
-      if (season) {
-        rate = season.override_rate != null ? season.override_rate : Math.round(apartment.base_rate * season.multiplier);
-      }
-    }
-    nights.push({ date: d, rate });
-  }
+  const nights = nightlyRates(apartment, seasons, overridesByDate, checkin, checkout);
 
   const subtotal = nights.reduce((acc, n) => acc + n.rate, 0);
   const totalNights = nights.length;

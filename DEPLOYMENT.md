@@ -52,8 +52,6 @@ Apply schema + seeds:
 
 ```bash
 wrangler d1 migrations apply skiluxe-db --remote
-wrangler d1 execute skiluxe-db --remote --file=migrations/0002_seed_apartments.sql
-wrangler d1 execute skiluxe-db --remote --file=migrations/0003_seed_seasons.sql
 ```
 
 ## 5. Worker secrets

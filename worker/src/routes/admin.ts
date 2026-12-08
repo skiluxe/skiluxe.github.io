@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import type { Env, Booking } from "../types";
 import { clearSessionCookie, createSession, isPasswordHashFormat, verifyPassword, verifySession } from "../lib/auth";
 import { LoginInput, SeasonInput, PromotionInput, CouponInput, IcalSourceInput, DateOverrideInput } from "../lib/validate";
-import { audit } from "../lib/db";
+import { audit, getApartmentBySlug, listDateOverrides, listSeasons } from "../lib/db";
+import { nightlyRates, ymd } from "../lib/pricing";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
@@ -64,15 +65,58 @@ adminRoutes.get("/bookings", async (c) => {
     conditions.push("apartment_id = (SELECT id FROM apartments WHERE slug = ?)");
     binds.push(apt);
   }
+  const view = c.req.query("view");
+  let order = "b.created_at DESC, b.id DESC";
+  let offset = 0;
+  const pageSize = 200;
+  if (view != null) {
+    const now = new Date();
+    const today = now.toLocaleDateString("en-CA", {
+      timeZone: "Asia/Tbilisi", year: "numeric", month: "2-digit", day: "2-digit",
+    });
+    const live = "(b.status = 'confirmed' OR (b.status = 'pending' AND (b.hold_expires_at IS NULL OR b.hold_expires_at >= ?)))";
+    switch (view) {
+      case "upcoming":
+        conditions.push(live, "b.checkin >= ?");
+        binds.push(now.getTime(), today);
+        order = "b.checkin, b.id";
+        break;
+      case "active":
+        conditions.push(live, "b.checkin <= ? AND b.checkout > ?");
+        binds.push(now.getTime(), today, today);
+        order = "b.checkout, b.id";
+        break;
+      case "past":
+        conditions.push(live, "b.checkout <= ?");
+        binds.push(now.getTime(), today);
+        order = "b.checkout DESC, b.id DESC";
+        break;
+      case "cancelled":
+        conditions.push("b.status = 'cancelled'");
+        break;
+      case "expired":
+        conditions.push("(b.status = 'expired' OR (b.status = 'pending' AND b.hold_expires_at < ?))");
+        binds.push(now.getTime());
+        break;
+      case "all":
+        break;
+      default:
+        return c.json({ error: "invalid_view" }, 400);
+    }
+    offset = Number(c.req.query("offset") || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "invalid_offset" }, 400);
+  }
   const where = conditions.length ? "WHERE " + conditions.join(" AND ") : "";
   const { results } = await c.env.DB.prepare(
     `SELECT b.*, a.slug AS apartment_slug, a.unit_label AS apartment_label
      FROM bookings b JOIN apartments a ON a.id = b.apartment_id
      ${where}
-     ORDER BY b.created_at DESC
-     LIMIT 200`
-  ).bind(...binds).all();
-  return c.json({ bookings: results || [] });
+     ORDER BY ${order}
+     LIMIT ? OFFSET ?`
+  ).bind(...binds, view ? pageSize + 1 : pageSize, offset).all<Booking>();
+  const bookings = results || [];
+  if (!view) return c.json({ bookings });
+  return c.json({ bookings: bookings.slice(0, pageSize), has_more: bookings.length > pageSize });
 });
 
 adminRoutes.get("/bookings/:id", async (c) => {
@@ -118,6 +162,23 @@ adminRoutes.get("/apartments", async (c) => {
   return c.json({ apartments: results || [] });
 });
 
+adminRoutes.get("/apartments/:slug/nightly-rates", async (c) => {
+  const month = c.req.query("month") || "";
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return c.json({ error: "invalid_month" }, 400);
+  const from = month + "-01";
+  const nextMonth = new Date(from + "T00:00:00Z");
+  nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+  const to = ymd(nextMonth);
+  const apartment = await getApartmentBySlug(c.env.DB, c.req.param("slug"));
+  if (!apartment) return c.json({ error: "not_found" }, 404);
+  const [seasons, overrides] = await Promise.all([
+    listSeasons(c.env.DB, apartment.id),
+    listDateOverrides(c.env.DB, apartment.id, from, to),
+  ]);
+  const byDate = new Map(overrides.map((o) => [o.date, o]));
+  return c.json({ currency: apartment.currency, nights: nightlyRates(apartment, seasons, byDate, from, to) });
+});
+
 adminRoutes.patch("/apartments/:id", async (c) => {
   const id = parseInt(c.req.param("id"), 10);
   const body = await c.req.json().catch(() => ({}));
@@ -147,8 +208,9 @@ adminRoutes.post("/seasons", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
   const s = parsed.data;
   const res = await c.env.DB.prepare(
-    "INSERT INTO seasons (apartment_id, name, start_date, end_date, multiplier, override_rate, priority) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO seasons (apartment_id, name, start_date, end_date, multiplier, override_rate, priority) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
   ).bind(s.apartment_id ?? null, s.name, s.start_date, s.end_date, s.multiplier, s.override_rate ?? null, s.priority).run();
+  if (!res.meta.changes) return c.json({ error: "duplicate_season" }, 409);
   await audit(c.env.DB, "admin", "season.create", "seasons", Number(res.meta.last_row_id), s);
   return c.json({ id: Number(res.meta.last_row_id) }, 201);
 });
@@ -165,7 +227,11 @@ adminRoutes.patch("/seasons/:id", async (c) => {
   }
   if (!fields.length) return c.json({ error: "nothing" }, 400);
   binds.push(id);
-  await c.env.DB.prepare(`UPDATE seasons SET ${fields.join(", ")} WHERE id = ?`).bind(...binds).run();
+  const result = await c.env.DB.prepare(`UPDATE OR IGNORE seasons SET ${fields.join(", ")} WHERE id = ?`).bind(...binds).run();
+  if (!result.meta.changes) {
+    const exists = await c.env.DB.prepare("SELECT id FROM seasons WHERE id = ?").bind(id).first();
+    return exists ? c.json({ error: "duplicate_season" }, 409) : c.json({ error: "not_found" }, 404);
+  }
   return c.json({ ok: true });
 });
 

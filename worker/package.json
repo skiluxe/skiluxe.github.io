@@ -7,9 +7,9 @@
     "dev": "wrangler dev --local --persist-to .wrangler/state",
     "deploy": "wrangler deploy",
     "tail": "wrangler tail",
-    "db:apply:local": "wrangler d1 migrations apply skiluxe-db --local && wrangler d1 execute skiluxe-db --local --file=migrations/0002_seed_apartments.sql && wrangler d1 execute skiluxe-db --local --file=migrations/0003_seed_seasons.sql",
+    "db:apply:local": "wrangler d1 migrations apply skiluxe-db --local",
     "db:apply:remote": "wrangler d1 migrations apply skiluxe-db --remote",
-    "db:seed:remote": "wrangler d1 execute skiluxe-db --remote --file=migrations/0002_seed_apartments.sql && wrangler d1 execute skiluxe-db --remote --file=migrations/0003_seed_seasons.sql"
+    "db:seed:remote": "npm run db:apply:remote"
   },
   "dependencies": {
     "hono": "^4.6.0",
