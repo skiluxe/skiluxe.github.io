@@ -667,9 +667,13 @@ function promoForm(apartments) {
       apartment_id: fd.get("apartment_id") ? parseInt(fd.get("apartment_id"), 10) : null,
       kind, active: true, params, stackable: true,
     };
-    await api("/api/admin/promotions", { method: "POST", body });
-    toast("Promotion added");
-    renderPromotions();
+    try {
+      await api("/api/admin/promotions", { method: "POST", body });
+      toast("Promotion added");
+      await renderPromotions();
+    } catch (error) {
+      toast(error.message.includes("duplicate_promotion") ? "This promotion already exists. You can change its On/Off setting above." : "Couldn’t save promotion.", "err");
+    }
   });
   return f;
 }

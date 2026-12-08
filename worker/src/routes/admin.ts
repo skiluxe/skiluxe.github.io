@@ -253,8 +253,9 @@ adminRoutes.post("/promotions", async (c) => {
   if (!parsed.success) return c.json({ error: "invalid_input" }, 400);
   const p = parsed.data;
   const res = await c.env.DB.prepare(
-    "INSERT INTO promotions (apartment_id, kind, active, params_json, stackable) VALUES (?, ?, ?, ?, ?)"
+    "INSERT INTO promotions (apartment_id, kind, active, params_json, stackable) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
   ).bind(p.apartment_id ?? null, p.kind, p.active ? 1 : 0, JSON.stringify(p.params), p.stackable ? 1 : 0).run();
+  if (!res.meta.changes) return c.json({ error: "duplicate_promotion" }, 409);
   await audit(c.env.DB, "admin", "promotion.create", "promotions", Number(res.meta.last_row_id), p);
   return c.json({ id: Number(res.meta.last_row_id) }, 201);
 });
@@ -265,11 +266,20 @@ adminRoutes.patch("/promotions/:id", async (c) => {
   const fields: string[] = [];
   const binds: any[] = [];
   if (body.active !== undefined) { fields.push("active = ?"); binds.push(body.active ? 1 : 0); }
-  if (body.params !== undefined) { fields.push("params_json = ?"); binds.push(JSON.stringify(body.params)); }
+  if (body.params !== undefined) {
+    const params = PromotionInput.shape.params.passthrough().safeParse(body.params);
+    if (!params.success) return c.json({ error: "invalid_input" }, 400);
+    fields.push("params_json = ?");
+    binds.push(JSON.stringify(params.data));
+  }
   if (body.stackable !== undefined) { fields.push("stackable = ?"); binds.push(body.stackable ? 1 : 0); }
   if (!fields.length) return c.json({ error: "nothing" }, 400);
   binds.push(id);
-  await c.env.DB.prepare(`UPDATE promotions SET ${fields.join(", ")} WHERE id = ?`).bind(...binds).run();
+  const result = await c.env.DB.prepare(`UPDATE OR IGNORE promotions SET ${fields.join(", ")} WHERE id = ?`).bind(...binds).run();
+  if (!result.meta.changes) {
+    const exists = await c.env.DB.prepare("SELECT id FROM promotions WHERE id = ?").bind(id).first();
+    return exists ? c.json({ error: "duplicate_promotion" }, 409) : c.json({ error: "not_found" }, 404);
+  }
   return c.json({ ok: true });
 });
 
