@@ -154,6 +154,7 @@
     "pending_text": "ნომერი {ref}. {apartment}: {checkin} → {checkout}. სულ: {total}. დაკავება მოქმედებს {expires}-მდე. მალე დაგიკავშირდებით გადახდის დასადასტურებლად.",
     "confirmed_title": "ჯავშანი დადასტურებულია",
     "confirmed_text": "თქვენი ვიზიტი დადასტურებულია. ნომერი: {ref}. {apartment}: {checkin} → {checkout}. სულ: {total}.",
+    "expired_title": "დაკავების ვადა ამოიწურა",
     "cancelled_title": "დაკავება ვადაგასულია ან გაუქმებულია",
     "cancelled_text": "ეს დაკავება აღარ არის აქტიური (ნომერი {ref}). დაჯავშნეთ თავიდან ან მოგვწერეთ WhatsApp-ში.",
     "invalid_link": "ბმული არასწორია ან ვადაგასულია.",

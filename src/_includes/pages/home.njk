@@ -119,9 +119,9 @@
               <span>·</span>
               <span>{% if apt.max_guests == 1 %}{{ i18n[lang].apartments.guests_one }}{% else %}{% tx "apartments.guests", { count: apt.max_guests } %}{% endif %}</span>
             </p>
-            <p class="apartment-card__price">
+            <p class="apartment-card__price" data-apartment-price="{{ apt.slug }}" hidden>
               <span>{{ i18n[lang].apartments.from }}</span>
-              <strong>{{ apt.base_rate | currency(site.currency) }}</strong>
+              <strong data-rate-amount></strong>
               <span>{{ i18n[lang].apartments.per_night }}</span>
             </p>
           </div>

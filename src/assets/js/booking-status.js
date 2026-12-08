@@ -71,6 +71,8 @@ async function loadBookingStatus() {
   const failed = root.querySelector(".booking-payment__failed");
   const error = root.querySelector(".booking-payment__error");
 
+  hide(pending);
+  show(loading);
   const id = qs("id");
   const token = qs("token");
   if (!id || !token || !apiBase) {
@@ -113,14 +115,19 @@ async function loadBookingStatus() {
       return;
     }
 
-    if (data.status === "cancelled") {
+    if (data.status === "cancelled" || data.status === "expired") {
+      if (data.status === "expired" && STR.expired_title) failed.querySelector("h2").textContent = STR.expired_title;
       failed.querySelector(".booking-payment__text").textContent = fill(STR.cancelled_text, vars);
       show(failed);
       return;
     }
 
+    if (data.status !== "pending") throw new Error("Unknown booking status");
     pending.querySelector(".booking-payment__text").textContent = fill(STR.pending_text, vars);
     show(pending);
+    if (Number.isFinite(data.hold_remaining_ms)) {
+      setTimeout(loadBookingStatus, Math.min(data.hold_remaining_ms + 1, 2147483647));
+    }
   } catch (_) {
     hide(loading);
     const errText = root.querySelector(".booking-payment__error-text");

@@ -30,7 +30,11 @@
   {% if dir == 'rtl' %}<link rel="stylesheet" href="/assets/css/rtl.css">{% endif %}
   {% if extraCss %}<link rel="stylesheet" href="{{ extraCss }}">{% endif %}
   <script>
-    window.SKILUXE_CONFIG = { apiBase: "{{ site.apiBase }}", lang: "{{ lang }}", domain: "{{ site.domain }}" };
+    const localSite = ["localhost", "127.0.0.1"].includes(location.hostname);
+    window.SKILUXE_CONFIG = {
+      apiBase: localSite ? `http://${location.hostname}:8787` : "{{ site.apiBase }}",
+      lang: "{{ lang }}", domain: "{{ site.domain }}"
+    };
     window.SKILUXE_I18N = {
       select_dates: {{ i18n[lang].booking.select_dates | dump | safe }},
       min_stay: {{ i18n[lang].booking.min_stay | dump | safe }},
@@ -66,6 +70,7 @@
   {% include "partials/footer.njk" %}
 
   <script type="module" src="/assets/js/lang.js"></script>
+  <script type="module" src="/assets/js/base-prices.js"></script>
   {% if extraJs %}<script type="module" src="{{ extraJs }}"></script>{% endif %}
 </body>
 </html>

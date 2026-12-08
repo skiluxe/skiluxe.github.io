@@ -12,14 +12,13 @@ import { isPasswordHashFormat } from "./lib/auth";
 const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", async (c, next) => {
-  const env = c.env;
-  const origin = c.req.header("Origin") || "";
-  const allowed = new Set<string>([env.SITE_ORIGIN, env.ALT_SITE_ORIGIN].filter(Boolean));
-  // In dev allow localhost too
-  if (origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1")) allowed.add(origin);
-  const isAllowed = allowed.has(origin);
+  const allowed = [c.env.SITE_ORIGIN, c.env.ALT_SITE_ORIGIN].filter(Boolean);
+  const origin = c.req.header("Origin");
+  if (origin !== undefined && !allowed.includes(origin) && c.req.path.startsWith("/api/admin/")) {
+    return c.json({ error: "origin_not_allowed" }, 403, { Vary: "Origin" });
+  }
   return cors({
-    origin: isAllowed ? origin : env.SITE_ORIGIN,
+    origin: allowed,
     credentials: true,
     allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowHeaders: ["Content-Type"],

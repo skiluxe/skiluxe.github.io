@@ -154,6 +154,7 @@
     "pending_text": "מספר {ref}. {apartment}: {checkin} → {checkout}. סך הכל: {total}. השמירה בתוקף עד {expires}. ניצור קשר בקרוב לאישור התשלום.",
     "confirmed_title": "ההזמנה אושרה",
     "confirmed_text": "השהייה שלכם מאושרת. מספר: {ref}. {apartment}: {checkin} → {checkout}. סך הכל: {total}.",
+    "expired_title": "תוקף השמירה פג",
     "cancelled_title": "השמירה פגה או בוטלה",
     "cancelled_text": "השמירה הזו כבר לא פעילה (מספר {ref}). הזמינו שוב או כתבו לנו ב‑WhatsApp.",
     "invalid_link": "הקישור לא תקין או שפג תוקפו.",

@@ -23,6 +23,7 @@ export const publicRoutes = new Hono<{ Bindings: Env }>();
 
 publicRoutes.get("/apartments", async (c) => {
   const apartments = await listApartments(c.env.DB);
+  c.header("Cache-Control", "no-store");
   return c.json({
     apartments: apartments.map((a) => ({
       slug: a.slug,
@@ -287,6 +288,9 @@ publicRoutes.get("/bookings/:id", async (c) => {
      WHERE b.id = ?`
   ).bind(id).first<Booking & { apartment_slug: string; apartment_label: string }>();
   if (!b) return c.json({ error: "not_found" }, 404);
+  const remaining = b.status === "pending" && b.hold_expires_at != null
+    ? Math.max(0, b.hold_expires_at - Date.now()) : null;
+  c.header("Cache-Control", "private, no-store");
   return c.json({
     id: b.id,
     reference: `SL-${String(b.id).padStart(5, "0")}`,
@@ -294,10 +298,11 @@ publicRoutes.get("/bookings/:id", async (c) => {
     apartment_label: b.apartment_label,
     checkin: b.checkin,
     checkout: b.checkout,
-    status: b.status,
+    status: remaining === 0 ? "expired" : b.status,
     total: b.total_amount,
     currency: b.currency,
     hold_expires_at: b.hold_expires_at,
+    hold_remaining_ms: remaining,
   });
 });
 

@@ -31,9 +31,9 @@
           <p class="apartment-card__complex">{{ apt.complex }} · {{ apt.ski_access }}</p>
           <h2 class="apartment-card__title">{{ i18n[lang] | tpath(apt.label_key) }}</h2>
           <p class="apartment-card__summary">{{ i18n[lang] | tpath(apt.summary_key) }}</p>
-          <p class="apartment-card__price">
+          <p class="apartment-card__price" data-apartment-price="{{ apt.slug }}" hidden>
             <span>{{ i18n[lang].apartments.from }}</span>
-            <strong>{{ apt.base_rate | currency(site.currency) }}</strong>
+            <strong data-rate-amount></strong>
             <span>{{ i18n[lang].apartments.per_night }}</span>
           </p>
           <span class="apartment-card__cta">{{ i18n[lang].apartments.view_details }} →</span>

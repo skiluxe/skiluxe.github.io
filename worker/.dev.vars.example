@@ -1,6 +1,9 @@
 # Copy to .dev.vars for local development.
 # In production set these with: wrangler secret put <NAME>
 
+SITE_ORIGIN = "http://localhost:8080"
+ALT_SITE_ORIGIN = "http://127.0.0.1:8080"
+
 ADMIN_PASSWORD_HASH = "pbkdf2$200000$put-salt-base64-here$put-hash-base64-here"
 SESSION_SECRET = "dev-secret-change-me-32-bytes-hex"
 OWNER_EMAIL = "stay@example.com"

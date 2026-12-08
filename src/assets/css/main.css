@@ -426,6 +426,7 @@ p { margin: 0 0 1em; }
 .apartment-card__title { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.2; margin: 4px 0 8px; }
 .apartment-card__meta { color: var(--muted); font-size: 0.9rem; margin: 0; display: flex; gap: 6px; flex-wrap: wrap; }
 .apartment-card__summary { color: var(--muted); font-size: 0.95rem; margin: 8px 0 12px; }
+[data-apartment-price][hidden] { display: none; }
 .apartment-card__price { margin: 8px 0 0; display: inline-flex; gap: 4px; align-items: baseline; }
 .apartment-card__price strong { font-family: var(--font-display); font-size: 1.5rem; color: var(--navy); }
 .apartment-card__price span { color: var(--muted); font-size: 0.85rem; }
