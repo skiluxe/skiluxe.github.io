@@ -367,6 +367,12 @@ function initBooking() {
     return checkout.value === key;
   }
 
+  function canPickDate(key, statusByDate) {
+    if (!isBlockedNight(key, statusByDate)) return true;
+    return awaitingCheckout && key > checkin.value &&
+      !isRangeUnavailable(checkin.value, key, statusByDate);
+  }
+
   async function renderPicker() {
     if (!pickerMonths) return;
     if (picker) picker.hidden = false;
@@ -425,7 +431,7 @@ function initBooking() {
         if (c.past) cls.push("is-past");
         if (c.status === "pending") cls.push("is-pending");
         if (c.status === "blocked") cls.push("is-blocked");
-        const disabled = c.past || isBlockedNight(c.key, statusByDate);
+        const disabled = c.past || !canPickDate(c.key, statusByDate);
         if (!disabled) cls.push("is-selectable");
         if (inSelectedRange(c.key)) cls.push("is-in-range");
         if (isRangeStart(c.key)) cls.push("is-range-start");
@@ -444,7 +450,7 @@ function initBooking() {
   }
 
   function onPickDate(key, statusByDate) {
-    if (parseYmd(key) < today || isBlockedNight(key, statusByDate)) return;
+    if (parseYmd(key) < today || !canPickDate(key, statusByDate)) return;
 
     if (!awaitingCheckout || key <= checkin.value) {
       setDates(key, "");

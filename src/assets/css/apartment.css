@@ -226,9 +226,11 @@
   border-radius: 0;
 }
 .picker-month__cell.is-range-start,
-.picker-month__cell.is-range-end {
+.picker-month__cell.is-range-end,
+.picker-month__cell.is-range-end:disabled {
   background: var(--navy);
   color: var(--snow);
+  opacity: 1;
   font-weight: 600;
 }
 .picker-month__cell.is-range-start { border-radius: 6px 0 0 6px; }

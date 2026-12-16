@@ -22,7 +22,7 @@ export function readStay(params) {
   const checkin = params.get("checkin");
   const checkout = params.get("checkout");
   if (isDate(checkin) && isDate(checkout) && checkin >= ymd(new Date()) &&
-      checkout > checkin && checkout < "9999-12-31") {
+      checkout > checkin) {
     return { checkin, checkout };
   }
   return null;
@@ -46,12 +46,11 @@ export function isBlockedNight(key, statusByDate) {
 }
 
 export function isRangeUnavailable(checkin, checkout, statusByDate) {
-  // Both endpoints must be selectable in the booking calendar.
+  // The guest occupies the check-in night and leaves before the checkout night.
   return Object.keys(statusByDate).some(key =>
-    key >= checkin && key <= checkout && isBlockedNight(key, statusByDate));
+    key >= checkin && key < checkout && isBlockedNight(key, statusByDate));
 }
 
 export function fetchStayAvailability(slug, stay) {
-  // The API excludes its upper bound.
-  return fetchAvailability(slug, stay.checkin, nextDay(stay.checkout));
+  return fetchAvailability(slug, stay.checkin, stay.checkout);
 }
