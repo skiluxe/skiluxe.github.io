@@ -168,6 +168,8 @@ tr:hover td { background: var(--snow-2); }
 .season-rate h2 { margin: 0 0 16px; font-size: 1.15rem; }
 .season-rate p { margin: 6px 0 20px; color: var(--muted); line-height: 1.5; }
 .season-rate small { color: var(--muted); }
+.season-rate .form-row + .form-row { margin-top: 16px; }
+.season-rate input, .season-rate select { min-width: 0; width: 100%; }
 .season-rate [role="alert"] { color: var(--err); margin-bottom: 0; }
 .season-rate__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .season-rate button:disabled { opacity: 0.6; cursor: wait; }

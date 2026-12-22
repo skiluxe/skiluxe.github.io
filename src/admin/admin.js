@@ -391,7 +391,7 @@ async function renderPricing() {
       seasonForm(apts.apartments),
       el("table", {}, [
         el("thead", {}, el("tr", {}, [
-          el("th", {}, "Apartment"), el("th", {}, "Name"), el("th", {}, "× / Override"),
+          el("th", {}, "Apartment"), el("th", {}, "Name"), el("th", {}, "Season rate"),
           el("th", {}, "Priority"), el("th", {}, "Date ranges"),
         ])),
         el("tbody", {}, seasonRows(seasons.seasons, apts.apartments)),
@@ -562,7 +562,7 @@ function seasonRows(seasons, apartments) {
         const range = `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}`;
         return el("div", { class: "season-period" }, [el("span", {}, range),
           el("button", { class: "btn btn--ghost btn--sm", "aria-label": `Edit rate for ${rule.name}, ${range}`,
-            onClick: () => editSeasonRate(s, apt, range, currency) }, "Edit rate"),
+            onClick: () => editSeasonRate(s, apt, range) }, "Edit rate"),
           el("button", { class: "btn btn--ghost btn--sm", "aria-label": `Remove ${rule.name}, ${range}`, onClick: async () => {
             if (!confirm(`Remove ${rule.name} for ${range}?`)) return;
             await api(`/api/admin/seasons/${s.id}`, { method: "DELETE" });
@@ -574,13 +574,40 @@ function seasonRows(seasons, apartments) {
   });
 }
 
-function editSeasonRate(season, apartment, range, currency) {
-  const rate = el("input", {
+function editSeasonRate(season, apartment, range) {
+  const currency = apartment?.currency || "GEL";
+  const mode = el("select", { id: "season-mode" }, [
+    el("option", { value: "multiplier" }, "Multiply the base rate"),
+    el("option", { value: "fixed" }, `Fixed nightly rate (${currency})`),
+  ]);
+  mode.value = season.override_rate == null ? "multiplier" : "fixed";
+  const multiplier = el("input", {
+    id: "season-multiplier", name: "multiplier", type: "number", min: "0", step: "any",
+    value: season.multiplier, required: true, "aria-describedby": "multiplier-hint",
+  });
+  const fixed = el("input", {
     id: "season-override", name: "override_rate", type: "number", min: "0", step: "0.01",
     value: season.override_rate == null ? "" : season.override_rate / 100,
-    placeholder: `Use ×${season.multiplier}`, "aria-describedby": "season-rate-hint", autofocus: true,
+    "aria-describedby": "season-rate-hint",
   });
+  const field = el("div", { class: "form-row" });
   const error = el("p", { role: "alert" });
+  function showRateField() {
+    error.textContent = "";
+    if (mode.value === "multiplier") {
+      field.replaceChildren(
+        el("label", { for: multiplier.id }, "Base rate multiplier (×)"), multiplier,
+        el("small", { id: "multiplier-hint" }, "For example, 1.4 increases the base rate by 40%.")
+      );
+    } else {
+      field.replaceChildren(
+        el("label", { for: fixed.id }, `Override per night (${currency})`), fixed,
+        el("small", { id: "season-rate-hint" }, `Leave blank to use the base rate × ${season.multiplier}.`)
+      );
+    }
+  }
+  mode.addEventListener("change", showRateField);
+  showRateField();
   const save = el("button", { class: "btn", type: "submit" }, "Save rate");
   const cancel = el("button", { class: "btn btn--ghost", type: "button", onClick: () => dialog.close() }, "Cancel");
   const form = el("form", {}, [
@@ -588,9 +615,9 @@ function editSeasonRate(season, apartment, range, currency) {
     el("strong", {}, season.name),
     el("p", {}, [apartment?.unit_label || "All apartments", el("br"), range]),
     el("div", { class: "form-row" }, [
-      el("label", { for: rate.id }, `Override per night (${currency})`), rate,
-      el("small", { id: "season-rate-hint" }, `Leave blank to use the base rate × ${season.multiplier}.`),
+      el("label", { for: mode.id }, "Rate type"), mode,
     ]),
+    field,
     error,
     el("div", { class: "season-rate__actions" }, [cancel, save]),
   ]);
@@ -602,27 +629,37 @@ function editSeasonRate(season, apartment, range, currency) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (save.disabled) return;
-    const override = rate.value === "" ? null : Math.round(rate.valueAsNumber * 100);
-    if (override !== null && !Number.isSafeInteger(override)) {
-      error.textContent = "Enter a valid nightly rate.";
-      return;
+    const body = { override_rate: null };
+    if (mode.value === "multiplier") {
+      if (!(multiplier.valueAsNumber > 0)) {
+        error.textContent = "Enter a multiplier greater than zero.";
+        return;
+      }
+      body.multiplier = multiplier.valueAsNumber;
+    } else if (fixed.value !== "") {
+      body.override_rate = Math.round(fixed.valueAsNumber * 100);
+      if (!Number.isSafeInteger(body.override_rate)) {
+        error.textContent = "Enter a valid nightly rate.";
+        return;
+      }
     }
-    if (override === season.override_rate) {
+    if (body.override_rate === season.override_rate && (body.multiplier ?? season.multiplier) === season.multiplier) {
       dialog.close();
       return;
     }
-    save.disabled = cancel.disabled = rate.disabled = true;
+    const rate = mode.value === "multiplier" ? multiplier : fixed;
+    save.disabled = cancel.disabled = mode.disabled = rate.disabled = true;
     error.textContent = "";
     try {
-      await api(`/api/admin/seasons/${season.id}`, { method: "PATCH", body: { override_rate: override } });
+      await api(`/api/admin/seasons/${season.id}`, { method: "PATCH", body });
     } catch (e) {
-      save.disabled = cancel.disabled = rate.disabled = false;
+      save.disabled = cancel.disabled = mode.disabled = rate.disabled = false;
       error.textContent = e.message.includes("duplicate_season")
         ? "This season rule already exists." : "Couldn’t save the rate. Please try again.";
       return;
     }
     dialog.close();
-    toast(override === null ? "Season multiplier restored" : "Season override saved");
+    toast("Season rate saved");
     if (parseHash().path === "/pricing") {
       try { await renderPricing(); }
       catch (_) { toast("Rate saved. Reload to see updated prices.", "err"); }
