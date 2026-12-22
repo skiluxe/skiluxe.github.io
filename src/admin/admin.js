@@ -21,8 +21,8 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
-function fmtMoney(cents, currency) {
-  try { return new Intl.NumberFormat("ka-GE", { style: "currency", currency: currency || "GEL", maximumFractionDigits: 0 }).format((cents || 0) / 100); }
+function fmtMoney(cents, currency, maximumFractionDigits = 0) {
+  try { return new Intl.NumberFormat("ka-GE", { style: "currency", currency: currency || "GEL", minimumFractionDigits: 0, maximumFractionDigits }).format((cents || 0) / 100); }
   catch (_) { return "₾" + Math.round((cents || 0) / 100); }
 }
 function fmtDate(iso) {
@@ -553,13 +553,16 @@ function seasonRows(seasons, apartments) {
   return Array.from(rules.values(), (periods) => {
     const rule = periods[0];
     const apt = apartments.find((a) => a.id === rule.apartment_id);
-    const price = rule.override_rate == null ? `×${rule.multiplier}` : fmtMoney(rule.override_rate, apt?.currency);
+    const currency = apt?.currency || "GEL";
+    const price = rule.override_rate == null ? `×${rule.multiplier}` : fmtMoney(rule.override_rate, currency, 2);
     return el("tr", {}, [
       el("td", {}, apt?.slug || "All"), el("td", {}, rule.name),
       el("td", {}, price), el("td", {}, String(rule.priority)),
       el("td", {}, periods.map((s) => {
         const range = `${fmtDate(s.start_date)} – ${fmtDate(s.end_date)}`;
         return el("div", { class: "season-period" }, [el("span", {}, range),
+          el("button", { class: "btn btn--ghost btn--sm", "aria-label": `Edit rate for ${rule.name}, ${range}`,
+            onClick: () => editSeasonRate(s, apt, range, currency) }, "Edit rate"),
           el("button", { class: "btn btn--ghost btn--sm", "aria-label": `Remove ${rule.name}, ${range}`, onClick: async () => {
             if (!confirm(`Remove ${rule.name} for ${range}?`)) return;
             await api(`/api/admin/seasons/${s.id}`, { method: "DELETE" });
@@ -569,6 +572,64 @@ function seasonRows(seasons, apartments) {
       })),
     ]);
   });
+}
+
+function editSeasonRate(season, apartment, range, currency) {
+  const rate = el("input", {
+    id: "season-override", name: "override_rate", type: "number", min: "0", step: "0.01",
+    value: season.override_rate == null ? "" : season.override_rate / 100,
+    placeholder: `Use ×${season.multiplier}`, "aria-describedby": "season-rate-hint", autofocus: true,
+  });
+  const error = el("p", { role: "alert" });
+  const save = el("button", { class: "btn", type: "submit" }, "Save rate");
+  const cancel = el("button", { class: "btn btn--ghost", type: "button", onClick: () => dialog.close() }, "Cancel");
+  const form = el("form", {}, [
+    el("h2", { id: "season-rate-title" }, "Edit season rate"),
+    el("strong", {}, season.name),
+    el("p", {}, [apartment?.unit_label || "All apartments", el("br"), range]),
+    el("div", { class: "form-row" }, [
+      el("label", { for: rate.id }, `Override per night (${currency})`), rate,
+      el("small", { id: "season-rate-hint" }, `Leave blank to use the base rate × ${season.multiplier}.`),
+    ]),
+    error,
+    el("div", { class: "season-rate__actions" }, [cancel, save]),
+  ]);
+  const dialog = el("dialog", { class: "season-rate", "aria-labelledby": "season-rate-title" }, form);
+  dialog.addEventListener("close", () => dialog.remove());
+  dialog.addEventListener("cancel", (event) => {
+    if (save.disabled) event.preventDefault();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const override = rate.value === "" ? null : Math.round(rate.valueAsNumber * 100);
+    if (override !== null && !Number.isSafeInteger(override)) {
+      error.textContent = "Enter a valid nightly rate.";
+      return;
+    }
+    if (override === season.override_rate) {
+      dialog.close();
+      return;
+    }
+    save.disabled = cancel.disabled = rate.disabled = true;
+    error.textContent = "";
+    try {
+      await api(`/api/admin/seasons/${season.id}`, { method: "PATCH", body: { override_rate: override } });
+    } catch (e) {
+      save.disabled = cancel.disabled = rate.disabled = false;
+      error.textContent = e.message.includes("duplicate_season")
+        ? "This season rule already exists." : "Couldn’t save the rate. Please try again.";
+      return;
+    }
+    dialog.close();
+    toast(override === null ? "Season multiplier restored" : "Season override saved");
+    if (parseHash().path === "/pricing") {
+      try { await renderPricing(); }
+      catch (_) { toast("Rate saved. Reload to see updated prices.", "err"); }
+    }
+  });
+  app.append(dialog);
+  dialog.showModal();
 }
 
 function overrideForm(apartments) {

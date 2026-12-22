@@ -159,5 +159,15 @@ tr:hover td { background: var(--snow-2); }
   .booking-filters select { max-width: 100%; }
 }
 
-.season-period { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.season-period { display: flex; align-items: center; gap: 8px; }
+.season-period span { flex: 1; }
+.season-period button { white-space: nowrap; }
 .season-period + .season-period { margin-top: 6px; }
+.season-rate { width: min(390px, 92vw); padding: 24px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); }
+.season-rate::backdrop { background: rgba(14, 34, 58, 0.45); }
+.season-rate h2 { margin: 0 0 16px; font-size: 1.15rem; }
+.season-rate p { margin: 6px 0 20px; color: var(--muted); line-height: 1.5; }
+.season-rate small { color: var(--muted); }
+.season-rate [role="alert"] { color: var(--err); margin-bottom: 0; }
+.season-rate__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.season-rate button:disabled { opacity: 0.6; cursor: wait; }
