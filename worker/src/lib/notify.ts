@@ -1,5 +1,6 @@
 // Email (MailChannels) + WhatsApp (CallMeBot). Both best-effort; failures are logged but don't fail the request.
-import type { Env } from "../types";
+import { html } from "hono/html";
+import type { Apartment, Booking, Env } from "../types";
 
 interface MailRecipient {
   email: string;
@@ -168,4 +169,79 @@ export function bookingGuestEmail(booking: {
 <p><a href="${lookupUrl}">View your hold →</a></p>
 <p>Looking forward to hosting you in the mountains.<br>— SkiLuxe</p>`;
   return { subject, text, html };
+}
+
+export type ConfirmationBooking = Booking & Pick<Apartment, "slug" | "unit_label" | "complex">;
+
+function bookingLocation(apartment: ConfirmationBooking): string {
+  if (apartment.slug.startsWith("loft-2-")) return "Loft 2 Building, New Gudauri";
+  if (apartment.slug.startsWith("f2-")) return "F2 Block, Four Seasons Complex, New Gudauri";
+  return `${apartment.complex}, New Gudauri`;
+}
+
+function guestCount(booking: ConfirmationBooking): string {
+  // Infant counts are stored in the original quote, separately from paying guests.
+  let infants = 0;
+  try {
+    const quote = JSON.parse(booking.quote_json);
+    if (Number.isInteger(quote?.infants) && quote.infants > 0) infants = quote.infants;
+  } catch {
+    // Older bookings may lack a readable quote.
+  }
+  if (!infants) return String(booking.guests_count);
+  return `${booking.guests_count + infants} (including ${infants} ${infants === 1 ? "infant" : "infants"})`;
+}
+
+export async function bookingConfirmationEmail(booking: ConfirmationBooking) {
+  const reference = `SL-${String(booking.id).padStart(5, "0")}`;
+  const subject = `Your Booking is Confirmed – SkiLuxe New Gudauri ❄️ | ${reference}`;
+  const firstName = booking.guest_name.trim().split(/\s+/)[0] || "there";
+  const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+  const details = [
+    ["Booking reference", reference],
+    ["Apartment", booking.unit_label],
+    ["Location", bookingLocation(booking)],
+    ["Check-in", date.format(new Date(booking.checkin))],
+    ["Check-out", date.format(new Date(booking.checkout))],
+    ["Guests", guestCount(booking)],
+  ];
+  const title = "We’re excited to welcome you to SkiLuxe New Gudauri!";
+  const welcome = "Great news! Your reservation is confirmed, and we’re delighted to welcome you to the beautiful mountains of Gudauri.";
+  const offer = "If there’s anything we can arrange to make your stay even more comfortable and memorable, please don’t hesitate to reach out.";
+  const checkin = "🔑 Check-in & key collection";
+  const code = "Once payment is complete, you’ll receive a separate message with your personal lockbox code before arrival.";
+  const keys = "The lockbox is located next to your apartment door and contains the keys to your apartment, allowing you to check in independently and at your convenience.";
+  const storage = "🎿 Ski equipment storage";
+  const locker = "A dedicated ski locker is available for your use on the ground floor of the building.";
+  const equipment = "To help us keep the apartment clean and comfortable for everyone, please store your skis, snowboards and ski boots in the locker and avoid bringing them into the apartment.";
+  const closing = "We look forward to welcoming you soon and wish you a wonderful stay filled with fresh mountain air, beautiful views and unforgettable moments.";
+  const snow = "❄ ❄ ❄ ❄ ❄ ❄ ❄ ❄";
+  const phone = "+995 597 71 81 38";
+  const website = "https://www.new-gudauri.com";
+  const text = [
+    title, `Hi ${firstName},`, welcome, offer, "🏡 Your reservation",
+    details.map(([label, value]) => `${label}: ${value}`).join("\n"),
+    checkin, code, keys, storage, locker, equipment, "Thank you for your cooperation!",
+    closing, "Warm regards,\nThe SkiLuxe Team",
+    [snow, "SkiLuxe New Gudauri", phone, website, snow].join("\n"),
+  ].join("\n\n");
+  const body = await html`<div style="max-width:600px;margin:auto;font:16px/1.55 Arial,sans-serif;color:#0e223a">
+    <h1 style="font-size:24px;line-height:1.3">${title}</h1>
+    <p>Hi ${firstName},</p>
+    <p>${welcome}</p><p>${offer}</p>
+    <div style="padding:16px;background:#f5f4ef">
+      <h2 style="font-size:19px;margin:0 0 10px">🏡 Your reservation</h2>
+      ${details.map(([label, value]) => html`<div><strong>${label}:</strong> ${value}</div>`)}
+    </div>
+    <h2 style="font-size:19px">${checkin}</h2>
+    <p>${code}</p><p>${keys}</p>
+    <h2 style="font-size:19px">${storage}</h2>
+    <p>${locker}</p><p>${equipment}</p><p>Thank you for your cooperation!</p>
+    <p>${closing}</p>
+    <p>Warm regards,<br><strong>The SkiLuxe Team</strong></p>
+    <p>${snow}<br><strong>SkiLuxe New Gudauri</strong><br>
+      <a href="https://wa.me/995597718138">${phone}</a><br>
+      <a href="${website}">www.new-gudauri.com</a><br>${snow}</p>
+  </div>`;
+  return { subject, text, html: String(body) };
 }

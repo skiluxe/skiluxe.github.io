@@ -296,11 +296,26 @@ async function renderBookingDetail(id) {
   const quote = (() => { try { return JSON.parse(b.quote_json || "{}"); } catch (_) { return {}; } })();
   const actions = [];
   if (b.status === "pending") {
-    actions.push(el("button", { class: "btn", onClick: async () => {
-      await api(`/api/admin/bookings/${b.id}/confirm`, { method: "POST" });
-      toast("Confirmed");
-      location.hash = "#/bookings";
-    } }, "Confirm booking"));
+    const confirmButton = el("button", { class: "btn" }, "Confirm booking & email guest");
+    confirmButton.addEventListener("click", async () => {
+      for (const action of actions) action.disabled = true;
+      confirmButton.textContent = "Confirming…";
+      try {
+        const result = await api(`/api/admin/bookings/${b.id}/confirm`, { method: "POST" });
+        if (result.confirmation_email === "failed") {
+          alert(`Booking confirmed, but we couldn’t send the confirmation email to ${b.guest_email}. Please contact the guest directly.`);
+        } else {
+          toast(result.confirmation_email === "accepted" ? "Booking confirmed. Email accepted for delivery." : "Booking confirmed.");
+        }
+        if (confirmButton.isConnected) location.hash = "#/bookings";
+      } catch (error) {
+        if (!confirmButton.isConnected) return;
+        const changed = error.message.includes("wrong_status");
+        toast(changed ? "Booking status changed. Refreshing details." : "Couldn’t verify confirmation. Check the booking and audit log.", "err");
+        await renderBookingDetail(id);
+      }
+    });
+    actions.push(confirmButton);
   }
   if (b.status !== "cancelled" && b.status !== "expired") {
     actions.push(el("button", { class: "btn btn--danger", onClick: async () => {

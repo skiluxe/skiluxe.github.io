@@ -635,8 +635,8 @@ p { margin: 0 0 1em; }
 .site-footer .site-brand:hover { opacity: 0.95; transform: none; }
 .site-footer__grid {
   display: grid;
-  gap: 48px;
-  grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 48px);
+  grid-template-columns: 1.35fr 0.75fr 1fr 1.1fr;
   padding-bottom: 56px;
   border-bottom: 1px solid rgba(201, 168, 76, 0.12);
 }
@@ -644,6 +644,26 @@ p { margin: 0 0 1em; }
 .site-footer__col ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .site-footer__col a { color: rgba(250, 250, 247, 0.78); font-size: 0.95rem; }
 .site-footer__col a:hover { color: var(--gold-light); }
+.site-footer__reviews { max-width: 290px; }
+.site-footer__reviews h4 { line-height: 1.4; }
+.site-footer__reviews .review-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(197, 217, 235, 0.18);
+  border-radius: 8px;
+  background: rgba(197, 217, 235, 0.04);
+  color: var(--snow);
+  line-height: 1.35;
+  font-weight: 500;
+}
+.review-link small { display: block; margin-top: 2px; color: var(--ice); font-weight: 400; }
+.review-link__arrow { margin-inline-start: auto; color: var(--gold-light); font-size: 1.15rem; }
+.site-footer__reviews .review-link:is(:hover, :focus-visible) {
+  border-color: var(--gold-light);
+  background: var(--navy-3);
+}
 .site-footer__base {
   display: flex;
   align-items: center;
@@ -656,6 +676,13 @@ p { margin: 0 0 1em; }
 .site-footer__langs a { color: rgba(250, 250, 247, 0.75); font-size: 0.85rem; }
 
 /* ------- Mobile ------- */
+@media (min-width: 621px) and (max-width: 1000px) {
+  .site-footer__grid { grid-template-columns: 1fr 1fr; gap: 36px; }
+}
+@media (max-width: 620px) {
+  .site-footer__grid { grid-template-columns: 1fr; gap: 32px; }
+  .site-footer__reviews { max-width: none; }
+}
 @media (max-width: 880px) {
   .site-nav { display: none; }
   .site-actions .btn { display: none; }
@@ -690,7 +717,7 @@ p { margin: 0 0 1em; }
   .hero__cta .btn { width: 100%; }
   .contact__grid { grid-template-columns: 1fr; gap: 40px; }
   .live-camera { grid-template-columns: 1fr; gap: 40px; }
-  .site-footer__grid { grid-template-columns: 1fr; gap: 32px; padding-bottom: 32px; }
+  .site-footer__grid { padding-bottom: 32px; }
   .site-footer__base { flex-direction: column; align-items: flex-start; }
 }
 

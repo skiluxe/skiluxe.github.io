@@ -52,7 +52,7 @@ export default {
   fetch: app.fetch,
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const cron = event.cron;
-    if (cron === "*/15 * * * *") {
+    if (cron === "*/30 * * * *") {
       ctx.waitUntil(syncAllSources(env).then((r) => console.log("iCal sync:", r)));
     }
     if (cron === "*/5 * * * *") {

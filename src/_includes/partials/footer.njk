@@ -31,6 +31,21 @@
         <li><a href="{{ site.telegramUrl }}" rel="noopener noreferrer">@{{ site.telegram }}</a></li>
       </ul>
     </div>
+
+    <div class="site-footer__col site-footer__reviews" id="guest-reviews">
+      <h4>{{ i18n[lang].footer.reviews }}</h4>
+      <ul>
+        {% for listing in site.bookingListings %}
+        <li>
+          <a class="review-link" href="{{ listing.url }}" target="_blank" rel="noopener noreferrer">
+            <img src="/assets/img/booking-com.png" alt="" width="40" height="40" loading="lazy">
+            <span><bdi dir="ltr">{{ listing.building }}</bdi><small>Booking.com</small></span>
+            <span class="review-link__arrow" aria-hidden="true">↗</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
   </div>
 
   <div class="container site-footer__base">

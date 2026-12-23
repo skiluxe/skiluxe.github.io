@@ -23,7 +23,7 @@ binding = "KV"
 id = "65e8a012a774461185130b94c6e77e9e"
 
 [triggers]
-crons = ["*/15 * * * *", "*/5 * * * *"]
+crons = ["*/30 * * * *", "*/5 * * * *"]
 
 # Secrets (set via `wrangler secret put`):
 # ADMIN_PASSWORD_HASH   pbkdf2$iterations$saltBase64$hashBase64

@@ -4,6 +4,7 @@ import { clearSessionCookie, createSession, isPasswordHashFormat, verifyPassword
 import { LoginInput, SeasonInput, PromotionInput, CouponInput, IcalSourceInput, DateOverrideInput } from "../lib/validate";
 import { audit, getApartmentBySlug, listDateOverrides, listSeasons } from "../lib/db";
 import { nightlyRates, ymd } from "../lib/pricing";
+import { bookingConfirmationEmail, sendEmail, type ConfirmationBooking } from "../lib/notify";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
@@ -130,16 +131,44 @@ adminRoutes.get("/bookings/:id", async (c) => {
   return c.json(row);
 });
 
+async function notifyConfirmedGuest(env: Env, booking: ConfirmationBooking) {
+  let status = "failed";
+  try {
+    const mail = await bookingConfirmationEmail(booking);
+    const recipient = { email: booking.guest_email, name: booking.guest_name };
+    const result = await sendEmail(env, [recipient], mail.subject, mail.text, mail.html);
+    if (result.ok) status = "accepted";
+  } catch (error) {
+    console.error("Booking confirmation email failed", booking.id, error);
+  }
+  try {
+    await audit(env.DB, "admin", "booking.confirm", "bookings", booking.id, { confirmation_email: status });
+  } catch (error) {
+    console.error("audit booking.confirm:", booking.id, error);
+  }
+  return status;
+}
+
 adminRoutes.post("/bookings/:id/confirm", async (c) => {
   const id = parseInt(c.req.param("id"), 10);
-  const b = await c.env.DB.prepare("SELECT * FROM bookings WHERE id = ?").bind(id).first<Booking>();
+  const b = await c.env.DB.prepare(
+    `SELECT b.*, a.slug, a.unit_label, a.complex
+     FROM bookings b JOIN apartments a ON a.id = b.apartment_id
+     WHERE b.id = ?`
+  ).bind(id).first<ConfirmationBooking>();
   if (!b) return c.json({ error: "not_found" }, 404);
   if (b.status !== "pending") return c.json({ error: "wrong_status", current: b.status }, 409);
-  await c.env.DB.prepare(
-    "UPDATE bookings SET status = 'confirmed', confirmed_at = ?, hold_expires_at = NULL WHERE id = ?"
+  // Only the request that transitions the booking may email the guest.
+  const result = await c.env.DB.prepare(
+    `UPDATE bookings SET status = 'confirmed', confirmed_at = ?, hold_expires_at = NULL
+     WHERE id = ? AND status = 'pending'`
   ).bind(Date.now(), id).run();
-  await audit(c.env.DB, "admin", "booking.confirm", "bookings", id, null);
-  return c.json({ ok: true });
+  if (!result.meta.changes) return c.json({ error: "wrong_status" }, 409);
+
+  const notification = notifyConfirmedGuest(c.env, b);
+  // Keep the send alive even if the admin closes the tab while waiting.
+  c.executionCtx.waitUntil(notification);
+  return c.json({ ok: true, confirmation_email: await notification });
 });
 
 adminRoutes.post("/bookings/:id/cancel", async (c) => {
