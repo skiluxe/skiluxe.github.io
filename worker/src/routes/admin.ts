@@ -4,6 +4,7 @@ import { clearSessionCookie, createSession, isPasswordHashFormat, verifyPassword
 import { LoginInput, SeasonInput, PromotionInput, CouponInput, IcalSourceInput, DateOverrideInput } from "../lib/validate";
 import { audit, getApartmentBySlug, listDateOverrides, listSeasons } from "../lib/db";
 import { nightlyRates, ymd } from "../lib/pricing";
+import { propertyDate } from "../lib/property-date";
 import { bookingConfirmationEmail, sendEmail, type ConfirmationBooking } from "../lib/notify";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
@@ -72,9 +73,7 @@ adminRoutes.get("/bookings", async (c) => {
   const pageSize = 200;
   if (view != null) {
     const now = new Date();
-    const today = now.toLocaleDateString("en-CA", {
-      timeZone: "Asia/Tbilisi", year: "numeric", month: "2-digit", day: "2-digit",
-    });
+    const today = propertyDate(now.getTime());
     const live = "(b.status = 'confirmed' OR (b.status = 'pending' AND (b.hold_expires_at IS NULL OR b.hold_expires_at >= ?)))";
     switch (view) {
       case "upcoming":

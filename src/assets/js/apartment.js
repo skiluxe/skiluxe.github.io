@@ -1,4 +1,4 @@
-import { fetchAvailability, fetchStayAvailability, isBlockedNight, isRangeUnavailable, parseYmd, readStay, ymd } from "./stay-availability.js";
+import { fetchAvailability, fetchStayAvailability, isBlockedNight, isRangeUnavailable, onPropertyDateChange, parseYmd, propertyDate, readStay, ymd } from "./stay-availability.js";
 
 // Apartment detail page: gallery, interactive booking calendar, booking widget.
 const CFG = window.SKILUXE_CONFIG || { lang: "en", apiBase: "" };
@@ -37,10 +37,6 @@ function diffDays(a, b) {
   return Math.round((b - a) / (1000 * 60 * 60 * 24));
 }
 
-function startOfDay(date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
-
 function startOfMonth(date) {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
@@ -51,10 +47,6 @@ function addMonths(date, count) {
 
 function endOfMonth(date) {
   return new Date(date.getFullYear(), date.getMonth() + 1, 0);
-}
-
-function todayStart() {
-  return startOfDay(new Date());
 }
 
 // ---------- Gallery ----------
@@ -145,7 +137,7 @@ function initBooking() {
   const subtitle = widget.querySelector(".booking__subtitle");
   const guestSection = widget.querySelector(".booking__guest");
 
-  const today = todayStart();
+  let today = parseYmd(propertyDate());
   const requestedStay = readStay(new URLSearchParams(location.search));
   const defIn = requestedStay ? parseYmd(requestedStay.checkin) : new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7);
   const defOut = requestedStay ? parseYmd(requestedStay.checkout) : new Date(defIn.getFullYear(), defIn.getMonth(), defIn.getDate() + 3);
@@ -407,7 +399,7 @@ function initBooking() {
     if (version !== pickerVersion) return;
     if (defaultsPending) {
       defaultsPending = false;
-      if (!isRangeUnavailable(ymd(defIn), ymd(defOut), statusByDate)) {
+      if (defIn >= today && !isRangeUnavailable(ymd(defIn), ymd(defOut), statusByDate)) {
         setDates(ymd(defIn), ymd(defOut));
       } else if (requestedStay) {
         showError(STR.unavailable);
@@ -450,9 +442,9 @@ function initBooking() {
   }
 
   function onPickDate(key, statusByDate) {
-    if (parseYmd(key) < today || !canPickDate(key, statusByDate)) return;
+    if (key < propertyDate() || !canPickDate(key, statusByDate)) return;
 
-    if (!awaitingCheckout || key <= checkin.value) {
+    if (!awaitingCheckout || key <= checkin.value || checkin.value < propertyDate()) {
       setDates(key, "");
     } else if (isRangeUnavailable(checkin.value, key, statusByDate)) {
       setDates(key, "");
@@ -462,6 +454,17 @@ function initBooking() {
     }
     renderPicker();
   }
+
+  onPropertyDateChange(current => {
+    today = parseYmd(current);
+    months.clear();
+    if (viewStart < startOfMonth(today)) viewStart = startOfMonth(today);
+    if (checkin.value && checkin.value < current) {
+      setDates("", "");
+      showError(STR.unavailable);
+    }
+    renderPicker();
+  });
 
   pickerPrev?.addEventListener("click", () => {
     const minView = startOfMonth(today);
@@ -496,7 +499,7 @@ function initBooking() {
 
   async function submitBooking(paymentMode) {
     showError("");
-    if (datesUnavailable) {
+    if (datesUnavailable || checkin.value < propertyDate()) {
       showError(STR.unavailable || "Dates no longer available. Please pick different dates.");
       return;
     }

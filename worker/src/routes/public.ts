@@ -14,6 +14,7 @@ import {
   audit,
 } from "../lib/db";
 import { quote as buildQuote, nightsBetween, ymd } from "../lib/pricing";
+import { propertyDate } from "../lib/property-date";
 import { BookingInput, QuoteInput } from "../lib/validate";
 import { bookingGuestEmail, bookingOwnerEmail, sendEmail, sendWhatsApp } from "../lib/notify";
 import { signToken } from "../lib/auth";
@@ -60,11 +61,17 @@ publicRoutes.get("/apartments/:slug/availability", async (c) => {
   const slug = c.req.param("slug");
   const fromQ = c.req.query("from");
   const toQ = c.req.query("to");
-  const today = new Date();
-  const defaultFrom = ymd(new Date(today.getFullYear(), today.getMonth(), 1));
-  const defaultTo = ymd(new Date(today.getFullYear(), today.getMonth() + 6, 0));
+  const today = propertyDate();
+  const defaultFrom = today.slice(0, 7) + "-01";
+  const end = new Date(defaultFrom + "T00:00:00Z");
+  end.setUTCMonth(end.getUTCMonth() + 6);
+  const defaultTo = ymd(end);
   const from = (fromQ && /^\d{4}-\d{2}-\d{2}$/.test(fromQ)) ? fromQ : defaultFrom;
   const to = (toQ && /^\d{4}-\d{2}-\d{2}$/.test(toQ)) ? toQ : defaultTo;
+  // Bound the number of past dates we materialize for public calendar queries.
+  if (nightsBetween(from, to < today ? to : today) > 366) {
+    return c.json({ error: "invalid_range" }, 400);
+  }
 
   const apt = await getApartmentBySlug(c.env.DB, slug);
   if (!apt) return c.json({ error: "not_found" }, 404);
@@ -76,18 +83,17 @@ publicRoutes.get("/apartments/:slug/availability", async (c) => {
 
   const statusByDate: Record<string, "available" | "pending" | "blocked"> = {};
   const setRange = (start: string, end: string, status: "pending" | "blocked") => {
-    let cur = new Date(start + "T00:00:00Z");
-    const stopAt = new Date(end + "T00:00:00Z").getTime();
+    let cur = new Date((start < from ? from : start) + "T00:00:00Z");
+    const stopAt = new Date((end > to ? to : end) + "T00:00:00Z").getTime();
     while (cur.getTime() < stopAt) {
       const key = cur.toISOString().slice(0, 10);
-      if (key >= from && key < to) {
-        if (status === "blocked") statusByDate[key] = "blocked";
-        else if (statusByDate[key] !== "blocked") statusByDate[key] = "pending";
-      }
+      if (statusByDate[key] !== "blocked") statusByDate[key] = status;
       cur = new Date(cur.getTime() + 86400000);
     }
   };
 
+  // A calendar feed can omit past nights. Missing dates normally mean available.
+  setRange(from, today, "blocked");
   for (const b of bookings) {
     setRange(b.checkin, b.checkout, b.status === "confirmed" ? "blocked" : "pending");
   }
@@ -95,6 +101,7 @@ publicRoutes.get("/apartments/:slug/availability", async (c) => {
     setRange(e.start_date, e.end_date, "blocked");
   }
 
+  c.header("Cache-Control", "no-store");
   return c.json({ from, to, dates: statusByDate });
 });
 

@@ -1,4 +1,4 @@
-import { fetchStayAvailability, isRangeUnavailable, nextDay, readStay, ymd } from "./stay-availability.js";
+import { fetchStayAvailability, isRangeUnavailable, nextDay, onPropertyDateChange, propertyDate, readStay } from "./stay-availability.js";
 
 const form = document.querySelector(".stay-search__form");
 const { checkin, checkout } = form.elements;
@@ -8,13 +8,23 @@ const strings = window.SKILUXE_STAY_SEARCH;
 const params = new URLSearchParams(location.search);
 let edited = false;
 
-checkin.min = ymd(new Date());
+checkin.min = propertyDate();
 if (params.has("checkin")) checkin.value = params.get("checkin");
 if (params.has("checkout")) checkout.value = params.get("checkout");
 function updateCheckoutMin() {
   checkout.min = nextDay(checkin.value >= checkin.min ? checkin.value : checkin.min);
 }
 updateCheckoutMin();
+
+onPropertyDateChange(today => {
+  checkin.min = today;
+  updateCheckoutMin();
+  if (checkin.value && checkin.value < today) {
+    edited = true;
+    status.textContent = strings.invalid;
+    cards.forEach(card => { card.hidden = true; });
+  }
+});
 
 form.addEventListener("input", () => {
   edited = true;

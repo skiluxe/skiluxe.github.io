@@ -1,3 +1,23 @@
+// Only the cutoff uses Gudauri time. Selected dates are plain calendar days.
+const calendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tbilisi" });
+
+export function propertyDate(now = Date.now()) {
+  return calendar.format(now);
+}
+
+export function onPropertyDateChange(callback) {
+  let today = propertyDate();
+  function checkDay() {
+    const current = propertyDate();
+    if (today === current) return;
+    today = current;
+    callback(today);
+  }
+  window.addEventListener("pageshow", checkDay);
+  document.addEventListener("visibilitychange", checkDay);
+  window.setInterval(checkDay, 30000);
+}
+
 export function ymd(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
@@ -21,7 +41,7 @@ function isDate(key) {
 export function readStay(params) {
   const checkin = params.get("checkin");
   const checkout = params.get("checkout");
-  if (isDate(checkin) && isDate(checkout) && checkin >= ymd(new Date()) &&
+  if (isDate(checkin) && isDate(checkout) && checkin >= propertyDate() &&
       checkout > checkin) {
     return { checkin, checkout };
   }

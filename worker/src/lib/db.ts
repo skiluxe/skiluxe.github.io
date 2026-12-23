@@ -1,4 +1,5 @@
 import type { Apartment, Booking, Coupon, DateOverride, IcalEvent, IcalSource, Promotion, Season } from "../types";
+import { propertyDate } from "./property-date";
 
 export async function getApartmentBySlug(db: D1Database, slug: string): Promise<Apartment | null> {
   return (await db.prepare("SELECT * FROM apartments WHERE slug = ?").bind(slug).first<Apartment>()) || null;
@@ -86,6 +87,8 @@ export async function isRangeAvailable(
   checkout: string,
   now = Date.now()
 ): Promise<boolean> {
+  if (checkin < propertyDate(now)) return false;
+
   const conflictingBooking = await db
     .prepare(
       `SELECT id FROM bookings
